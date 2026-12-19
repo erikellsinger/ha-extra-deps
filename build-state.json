@@ -1,4 +1,1 @@
-{
-  "base_digest": "",
-  "deps": {}
-}
+{"base_digest":"sha256:03c0f60f78b6957be16883a996aca11ba3b8bb9cdde4110e6f926a85cdcb2c6d","deps":{"smartthings-local":"0.1.27","cbor2":"6.3.0","cryptography":"51.0.1","pyOpenSSL":"26.5.1"}}
