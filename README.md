@@ -49,7 +49,7 @@ Python.
 ```yaml
 services:
   ha01:
-    image: ghcr.io/erikellsinger/ha-extra-deps\:stable
+    image: ghcr.io/erikellsinger/ha-extra-deps:stable
     pull_policy: always
     user: '3005:3006'
 ```
