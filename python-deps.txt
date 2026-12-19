@@ -1,0 +1,5 @@
+# One requirement per line. Tracked on PyPI by the check job.
+smartthings-local>=0.1.26
+cbor2>=5.6
+cryptography>=38.0
+pyOpenSSL>=23.1

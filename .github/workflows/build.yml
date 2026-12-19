@@ -1,0 +1,126 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - python-deps.txt
+      - .github/workflows/build.yml
+  schedule:
+    - cron: '11 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: build
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  IMAGE: ghcr.io/erikellsinger/ha-extra-deps
+  BASE: ghcr.io/home-assistant/home-assistant:stable
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Current base image digest
+        id: base
+        run: |
+          digest=$(docker buildx imagetools inspect ${{ env.BASE }} | awk '/^Digest:/ {print $2; exit}')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Latest dependency versions on PyPI
+        id: deps
+        run: |
+          json='{}'
+          while read -r line; do
+            case "$line" in ''|\#*) continue ;; esac
+            pkg=$(echo "$line" | sed 's/[<>=!~].*//' | tr -d '[:space:]')
+            version=$(curl -s "https://pypi.org/pypi/$pkg/json" | jq -r .info.version)
+            json=$(jq -c --arg p "$pkg" --arg v "$version" '. + {($p): $v}' <<< "$json")
+          done < python-deps.txt
+          echo "json=$json" >> "$GITHUB_OUTPUT"
+
+      - name: Compare against recorded state
+        id: compare
+        run: |
+          new=$(jq -nc --arg d "${{ steps.base.outputs.digest }}" --argjson deps '${{ steps.deps.outputs.json }}' '{base_digest: $d, deps: $deps}')
+          echo "$new" > new-state.json
+          if [ -f build-state.json ] && jq -e --argjson new "$new" '. == $new' build-state.json > /dev/null; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: new-state
+          path: new-state.json
+          retention-days: 1
+
+  build:
+    needs: check
+    if: github.event_name != 'schedule' || needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Test build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ha-extra-deps:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke test as non-root
+        run: |
+          docker run --rm --user 3005:3006 --security-opt no-new-privileges --cap-drop ALL \
+            --entrypoint python3 ha-extra-deps:test -c \
+            "import homeassistant, smartthings_local, cbor2, cryptography, OpenSSL; print('imports ok')"
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:stable
+            ${{ env.IMAGE }}:latest
+          provenance: true
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: new-state
+
+      - name: Record build state
+        run: |
+          cp new-state.json build-state.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add build-state.json
+          git diff --cached --quiet || git commit -m "chore: record build state [skip ci]"
+          git push
