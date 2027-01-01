@@ -1,1 +1,1 @@
-{"base_digest":"sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea","deps":{"smartthings-local":"0.1.32","cbor2":"6.4.0","cryptography":"51.0.1","pyOpenSSL":"26.5.1"}}
+{"base_digest":"sha256:c3df3045f5b54ba0d889fe0f584284fb0c0feb249e2cfd93c1908e831d6cbfea","deps":{"smartthings-local":"0.1.33","cbor2":"6.4.0","cryptography":"51.0.1","pyOpenSSL":"26.5.1"}}
